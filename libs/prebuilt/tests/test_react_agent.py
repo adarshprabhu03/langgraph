@@ -2154,3 +2154,33 @@ def test_create_react_agent_inject_vars_with_post_model_hook(
         AIMessage("hi-hi-6", id="1"),
     ]
     assert result["foo"] == 2
+
+
+@pytest.mark.parametrize("version", REACT_TOOL_CALL_VERSIONS)
+def test_react_agent_return_direct_remaining_steps(version: str) -> None:
+    """Test that return_direct tools are allowed to execute when remaining_steps == 1.
+
+    Pre-fix: _are_more_steps_needed returned True (abort) when remaining_steps < 2
+    even if all tool calls were return_direct=True, so the agent wrongly emitted
+    'Sorry, need more steps' instead of running the tool.
+    Post-fix: the abort check exempts return_direct tools so they can execute with
+    only 1 step remaining.
+    """
+
+    @dec_tool(return_direct=True)
+    def my_direct_tool() -> str:
+        """My direct tool"""
+        return "direct response"
+
+    model = FakeToolCallingModel(
+        tool_calls=[[{"name": "my_direct_tool", "args": {}, "id": "1"}]]
+    )
+    agent = create_react_agent(model, [my_direct_tool], version=version)
+
+    # 1 remaining step should be enough for a return_direct tool
+    state = agent.invoke(
+        {"messages": [HumanMessage("test")], "remaining_steps": 1}
+    )
+    assert len(state["messages"]) == 3
+    assert state["messages"][-1].content == "direct response"
+    assert "Sorry, need more steps" not in state["messages"][-1].content
